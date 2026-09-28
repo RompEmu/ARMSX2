@@ -278,6 +278,13 @@ bool LibretroCore::InitializeConfig()
 		// Pad::LoadConfig keeps tap slots disconnected while the tap is off.
 		for (u32 i = 0; i < Pad::NUM_CONTROLLER_PORTS; i++)
 			s_base_settings->SetStringValue(Pad::GetConfigSection(i).c_str(), "Type", "DualShock2");
+
+		// Memory cards are the game's saves, so they go in the frontend's save
+		// directory: the one a sandboxed frontend lets the core write to.
+		const char* save_base = nullptr;
+		if (environ_cb(RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY, &save_base) && save_base && *save_base)
+			s_base_settings->SetStringValue("Folders", "MemoryCards",
+				Path::Combine(Path::Combine(save_base, "pcsx2"), "memcards").c_str());
 	}
 
 	Error save_error;
