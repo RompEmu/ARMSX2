@@ -1,7 +1,9 @@
 name: Romp upstream sync
 
-# Merges upstream ARMSX2 into the romp branch each week. The push starts the core
-# release, which publishes only if the core builds.
+# Rebases the romp branch onto upstream ARMSX2 each week, so its own commits stay
+# on top with no merge commits between them. The push starts the core release,
+# which publishes only if the core builds. A conflict fails the job and leaves
+# the branch as it was, to be rebased by hand.
 
 on:
   schedule:
@@ -16,7 +18,7 @@ concurrency:
 
 jobs:
   merge:
-    name: Merge upstream
+    name: Rebase onto upstream
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,7 +40,7 @@ jobs:
           fetch-depth: 0
           token: ${{ secrets.ROMP_SYNC_TOKEN }}
 
-      - name: Merge upstream master
+      - name: Rebase onto upstream master
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -47,5 +49,7 @@ jobs:
             echo "Already up to date with upstream"
             exit 0
           fi
-          git merge --no-edit FETCH_HEAD -m "Merge upstream ARMSX2"
-          git push origin HEAD:romp
+          before=$(git rev-parse HEAD)
+          git rebase FETCH_HEAD
+          # Only over the tip this run started from: a push made meanwhile is kept.
+          git push --force-with-lease="romp:$before" origin HEAD:romp
