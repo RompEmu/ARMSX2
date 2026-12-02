@@ -1,13 +1,13 @@
 name: Romp upstream sync
 
-# Rebases the romp branch onto upstream ARMSX2 each week, so its own commits stay
+# Rebases the romp branch onto upstream ARMSX2 each day, so its own commits stay
 # on top with no merge commits between them. The push starts the core release,
 # which publishes only if the core builds. A conflict fails the job and leaves
 # the branch as it was, to be rebased by hand.
 
 on:
   schedule:
-    - cron: "0 5 * * 1"
+    - cron: "0 5 * * *"
   workflow_dispatch:
 
 permissions: {}
