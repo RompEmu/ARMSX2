@@ -3,7 +3,8 @@ name: Romp upstream sync
 # Rebases the romp branch onto upstream ARMSX2 each day, so its own commits stay
 # on top with no merge commits between them. The push starts the core release,
 # which publishes only if the core builds. A conflict fails the job and leaves
-# the branch as it was, to be rebased by hand.
+# the branch as it was, to be rebased by hand. The master branch is forwarded
+# to upstream in the same run.
 
 on:
   schedule:
@@ -45,11 +46,17 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch https://github.com/ARMSX2/ARMSX2.git master
-          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+          upstream=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$upstream" HEAD; then
             echo "Already up to date with upstream"
-            exit 0
+          else
+            before=$(git rev-parse HEAD)
+            git rebase "$upstream"
+            # Only over the tip this run started from: a push made meanwhile is kept.
+            git push --force-with-lease="romp:$before" origin HEAD:romp
           fi
-          before=$(git rev-parse HEAD)
-          git rebase FETCH_HEAD
-          # Only over the tip this run started from: a push made meanwhile is kept.
-          git push --force-with-lease="romp:$before" origin HEAD:romp
+          # master is upstream's as of this run, so romp compared with it shows
+          # the fork's own commits. Nothing is built from it, and it never
+          # holds up the core.
+          git push origin "$upstream:refs/heads/master" ||
+            echo "::warning::master was not forwarded to upstream"
