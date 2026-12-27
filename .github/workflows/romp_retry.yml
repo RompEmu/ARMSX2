@@ -1,0 +1,61 @@
+name: Retry Romp core release
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: romp-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: github.repository == 'RompEmu/ARMSX2' && github.ref == 'refs/heads/romp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - name: Retry only if GitHub could not assign a macOS runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          run=$(gh api "$repo/actions/workflows/romp_release.yml/runs?branch=romp&per_page=1" --jq '.workflow_runs[0]')
+          if ! jq -e '.status == "completed" and .conclusion == "failure"' <<< "$run" >/dev/null; then
+            echo "No failed release to retry."
+            exit 0
+          fi
+
+          id=$(jq -r '.id' <<< "$run")
+          attempt=$(jq -r '.run_attempt' <<< "$run")
+          # The workflow fails but the unassigned job is marked cancelled.
+          check=$(gh api "$repo/actions/runs/$id/attempts/$attempt/jobs" --jq '
+            .jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0
+              and (.runner_id // 0) == 0 and any(.labels[]; startswith("macos-")))
+            | .check_run_url | split("/") | last')
+          if [[ -z "$check" ]]; then
+            echo "No unassigned macOS job on attempt $attempt."
+            exit 0
+          fi
+
+          reason=$(gh api "$repo/check-runs/$check/annotations" --jq '
+            .[] | select(.annotation_level == "failure") | .message')
+          if [[ "$reason" != *"The job was not acquired by Runner of type hosted"* ]]; then
+            echo "GitHub did not report a runner allocation failure."
+            exit 0
+          fi
+          head=$(gh api "$repo/git/ref/heads/romp" --jq '.object.sha')
+          if [[ "$head" != "$(jq -r '.head_sha' <<< "$run")" ]]; then
+            echo "A newer commit is on romp."
+            exit 0
+          fi
+
+          echo "Retrying release $id for $head after attempt $attempt."
+          gh api --method POST "$repo/actions/runs/$id/rerun"
