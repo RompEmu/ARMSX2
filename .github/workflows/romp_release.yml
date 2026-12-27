@@ -8,6 +8,7 @@ on:
     branches: [romp]
     paths-ignore:
       - .github/workflows/romp_sync.yml
+      - .github/workflows/romp_retry.yml
   workflow_dispatch:
 
 permissions: {}
@@ -44,6 +45,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # A new sync can land while an earlier attempt is waiting for a runner.
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/romp" --jq '.object.sha')
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Skipping release because romp has moved on."
+            exit 0
+          fi
           tag="core-$(date -u +%Y%m%d)-${GITHUB_SHA::10}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "$tag is already published"
