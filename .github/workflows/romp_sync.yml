@@ -42,6 +42,7 @@ jobs:
           token: ${{ secrets.ROMP_SYNC_TOKEN }}
 
       - name: Rebase onto upstream master
+        id: rebase
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -51,7 +52,24 @@ jobs:
             echo "Already up to date with upstream"
           else
             before=$(git rev-parse HEAD)
-            git rebase "$upstream"
+            if ! git rebase "$upstream"; then
+              # Only unresolved paths mean a merge conflict. Keep other failures in Actions.
+              if [[ -n "$(git ls-files --unmerged)" ]]; then
+                {
+                  echo "<!-- romp-armsx2-rebase-conflict -->"
+                  echo "The daily ARMSX2 sync stopped on a conflict. The romp branch is unchanged."
+                  echo
+                  echo "Rebase [romp at ${before:0:10}](https://github.com/$GITHUB_REPOSITORY/commit/$before) onto [upstream at ${upstream:0:10}](https://github.com/ARMSX2/ARMSX2/commit/$upstream) and resolve these files."
+                  echo
+                  git diff --name-only --diff-filter=U | sed 's/^/    /'
+                  echo
+                  echo "[Failed sync]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT)"
+                } > "$RUNNER_TEMP/conflict.md"
+                echo "conflict=true" >> "$GITHUB_OUTPUT"
+                git rebase --abort
+              fi
+              exit 1
+            fi
             # Only over the tip this run started from: a push made meanwhile is kept.
             git push --force-with-lease="romp:$before" origin HEAD:romp
           fi
@@ -60,3 +78,24 @@ jobs:
           # holds up the core.
           git push origin "$upstream:refs/heads/master" ||
             echo "::warning::master was not forwarded to upstream"
+
+      - name: Report the conflict in RomP
+        if: failure() && steps.rebase.outputs.conflict == 'true'
+        # The built-in token only has access to this fork. A dedicated token can
+        # grant Issues write on RomP without extending the sync token's scope.
+        env:
+          GH_TOKEN: ${{ secrets.ROMP_ISSUES_TOKEN || secrets.ROMP_SYNC_TOKEN }}
+        run: |
+          issues="repos/RompEmu/RomP/issues"
+          existing=$(gh api --paginate "$issues?state=open&per_page=100" --jq '
+            .[] | select(.pull_request == null and ((.body // "") | startswith("<!-- romp-armsx2-rebase-conflict -->")))
+            | .html_url')
+          if [[ -n "$existing" ]]; then
+            echo "Already reported at $existing"
+            exit 0
+          fi
+          gh api --method POST "$issues" -f title="ARMSX2 upstream sync needs a manual rebase" \
+            -F "body=@$RUNNER_TEMP/conflict.md" --jq '.html_url' || {
+              echo "::error::Could not open a RomP issue. Check ROMP_ISSUES_TOKEN has Issues write access to RompEmu/RomP."
+              exit 1
+            }
