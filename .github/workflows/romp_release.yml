@@ -6,9 +6,6 @@ name: Romp core release
 on:
   push:
     branches: [romp]
-    paths-ignore:
-      - .github/workflows/romp_sync.yml
-      - .github/workflows/romp_retry.yml
   workflow_dispatch:
 
 permissions: {}
