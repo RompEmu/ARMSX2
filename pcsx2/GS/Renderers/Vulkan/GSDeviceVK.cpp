@@ -417,14 +417,18 @@ GSDeviceVK::GPUList GSDeviceVK::EnumerateGPUs()
 
 	// Device shouldn't be torn down since we have the lock.
 	GPUList gpus;
-	if (g_gs_device && Vulkan::IsVulkanLibraryLoaded())
+	// A negotiated instance can belong to a driver the system loader does not know.
+	if (VKLibretro::Active)
+	{
+		if (VKLibretro::Init.instance && vkEnumeratePhysicalDevices)
+			gpus = EnumerateGPUs(VKLibretro::Init.instance);
+	}
+	else if (g_gs_device && Vulkan::IsVulkanLibraryLoaded())
 	{
 		gpus = EnumerateGPUs(GSDeviceVK::GetInstance()->GetVulkanInstance());
 	}
 	else
 	{
-		// The library may already be loaded by the host (libretro preloads it
-		// for the context negotiation) — use it, and don't unload it after.
 		const bool library_was_loaded = Vulkan::IsVulkanLibraryLoaded();
 		if (library_was_loaded || Vulkan::LoadVulkanLibrary(nullptr))
 		{
@@ -3738,7 +3742,9 @@ void GSDeviceVK::Destroy()
 	// frontend stopped sampling at context_destroy.
 	if (VKLibretro::Active || GSHeadless::IsEnabled())
 	{
-		WaitForGPUIdle();
+		// Negotiation can fail before the device or its entry points exist.
+		if (m_device != VK_NULL_HANDLE && vkDeviceWaitIdle)
+			WaitForGPUIdle();
 		for (std::unique_ptr<GSTextureVK>& bb : s_libretro_bb)
 			bb.reset();
 		s_libretro_bb_retired.clear();
@@ -4539,23 +4545,24 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 	bool enable_validation_layer = GSConfig.UseDebugDevice;
 
 	Error error;
-	// The libretro frontend loads the library (and installs the negotiation
-	// wraps) before GS opens; loading twice trips the loader's assert.
-	if (!Vulkan::IsVulkanLibraryLoaded() && !Vulkan::LoadVulkanLibrary(&error))
+	// Resolve functions through the same loader that created the shared instance.
+	const bool shared_instance = VKLibretro::Active && VKLibretro::Init.instance != VK_NULL_HANDLE;
+	const auto frontend_lookup = shared_instance ? VKLibretro::Init.get_instance_proc_addr : nullptr;
+	if (!frontend_lookup && !Vulkan::IsVulkanLibraryLoaded() && !Vulkan::LoadVulkanLibrary(&error))
 	{
 		Error::AddPrefix(&error, "Failed to load Vulkan library. Does your GPU and/or driver support Vulkan?\nThe error was:\n");
 		Host::ReportErrorAsync("Error", error.GetDescription());
 		return false;
 	}
 
+	if (VKLibretro::Active)
+		VKLibretro::InstallWraps(frontend_lookup ? frontend_lookup : vkGetInstanceProcAddr);
+
 	if (!AcquireWindow(true))
 		return false;
 	m_window_system = GetWindowSystemExtensions(m_window_info);
 
-	// Libretro context sharing: the VkInstance comes from the frontend's
-	// negotiation interface. Function loading still goes through the wrapped
-	// vkGetInstanceProcAddr so vkCreateDevice/vkQueueSubmit get intercepted.
-	if (VKLibretro::Active && VKLibretro::Init.instance != VK_NULL_HANDLE)
+	if (shared_instance)
 		m_instance = VKLibretro::Init.instance;
 	else
 		m_instance = CreateVulkanInstance(m_window_info, &m_optional_extensions, enable_debug_utils, enable_validation_layer);

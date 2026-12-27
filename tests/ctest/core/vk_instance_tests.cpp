@@ -3,6 +3,7 @@
 
 #include "GS/GS.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GS/Renderers/Vulkan/VKLibretro.h"
 #include "StubHostTasks.h"
 #include "common/Error.h"
 
@@ -12,6 +13,32 @@ namespace
 {
 	std::vector<u32> layer_counts;
 	int lookups;
+
+	TEST(VkLibretroInstance, UsesFrontendLookupWithoutOpeningALibrary)
+	{
+		ASSERT_FALSE(Vulkan::IsVulkanLibraryLoaded());
+		StubHost::render_window = WindowInfo{};
+		lookups = 0;
+		VKLibretro::Active = true;
+		VKLibretro::Init.instance = reinterpret_cast<VkInstance>(&lookups);
+		VKLibretro::Init.get_instance_proc_addr = [](VkInstance instance, const char*) -> PFN_vkVoidFunction {
+			EXPECT_EQ(instance, VKLibretro::Init.instance);
+			++lookups;
+			// A missing entry point must fail negotiation, never try another driver.
+			return nullptr;
+		};
+
+		auto device = std::make_unique<GSDeviceVK>();
+		EXPECT_FALSE(device->Create(GSVSyncMode::Disabled, false));
+		EXPECT_GT(lookups, 0);
+		EXPECT_FALSE(Vulkan::IsVulkanLibraryLoaded());
+		device->Destroy();
+		EXPECT_EQ(vkGetInstanceProcAddr, nullptr);
+		VKLibretro::Shutdown();
+		VKLibretro::Active = false;
+		StubHost::render_window.reset();
+		StubHost::TakeErrorReports();
+	}
 
 	class VkInstanceFailure : public ::testing::Test
 	{

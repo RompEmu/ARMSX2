@@ -2326,15 +2326,7 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 #endif // ENABLE_OPENGL
 #ifdef ENABLE_VULKAN
 	const auto request_vulkan = [&]() -> bool {
-		// Load the library first. A frontend that has Vulkan is no use if this
-		// machine has no driver to load, and finding that out after the context
-		// was accepted would leave nothing to fall back to.
-		Error vk_error;
-		if (!Vulkan::IsVulkanLibraryLoaded() && !Vulkan::LoadVulkanLibrary(&vk_error))
-		{
-			log_cb(RETRO_LOG_INFO, "No Vulkan library: %s\n", vk_error.GetDescription().c_str());
-			return false;
-		}
+		// The frontend supplies its Vulkan loader later, in CreateVulkanDevice.
 		static struct retro_hw_render_callback hw_render = {};
 		hw_render.context_type = RETRO_HW_CONTEXT_VULKAN;
 		hw_render.version_major = 1;
@@ -2360,7 +2352,6 @@ RETRO_API bool retro_load_game(const struct retro_game_info* game)
 		};
 		environ_cb(RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE, (void*)&neg_iface);
 
-		VKLibretro::InstallWraps();
 		VKLibretro::Active = true;
 		LibretroCore::s_hw_render_vulkan = true;
 		return true;
