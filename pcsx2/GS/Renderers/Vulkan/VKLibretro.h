@@ -44,9 +44,8 @@ namespace VKLibretro
 	};
 	extern InitInfo Init;
 
-	// Swap the loader's global vkGetInstanceProcAddr for the intercepting
-	// wrapper. Call after Vulkan::LoadVulkanLibrary(), before GS opens.
-	void InstallWraps();
+	// Wrap the instance owner's lookup before loading instance and device functions.
+	void InstallWraps(PFN_vkGetInstanceProcAddr lookup);
 
 	// The retro_hw_render_interface_vulkan acquired after context_reset
 	// (stored as void* so this header stays free of libretro headers).

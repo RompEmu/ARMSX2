@@ -131,9 +131,9 @@ namespace VKLibretro
 		return fptr;
 	}
 
-	void InstallWraps()
+	void InstallWraps(PFN_vkGetInstanceProcAddr lookup)
 	{
-		s_vkGetInstanceProcAddr_org = vkGetInstanceProcAddr;
+		s_vkGetInstanceProcAddr_org = lookup;
 		vkGetInstanceProcAddr = vkGetInstanceProcAddr_libretro;
 	}
 
